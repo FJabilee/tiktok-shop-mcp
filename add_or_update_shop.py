@@ -182,6 +182,7 @@ def build_new_entry(
     return {
         "seller_name": seller_name,
         "region": region,
+        "seller_base_region": region,
         "shop_id": shop_id,
         "shop_cipher": cipher,
         "app_key": app_key,

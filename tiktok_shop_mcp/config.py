@@ -43,7 +43,9 @@ class ShopCredentials:
 
     def update_from(self, data: Dict[str, Any]) -> None:
         """Apply an on-disk record to this object in place."""
-        self.seller_base_region: str = data.get("seller_base_region", "US")
+        self.seller_base_region: str = (
+            data.get("seller_base_region") or data.get("region") or "US"
+        )
         self.app_key = data.get("app_key", self.app_key)
         self.app_secret = data.get("app_secret", self.app_secret)
         self.open_id: str = data.get("open_id", "")

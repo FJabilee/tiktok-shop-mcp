@@ -15,6 +15,19 @@ from .shops_file import format_expire_at
 
 logger = logging.getLogger(__name__)
 
+# HTTP 401 API codes that indicate missing scope or bad signature rather than an expired token.
+_NON_TOKEN_401_CODES = {105005, 106001}
+
+
+def _parse_api_error(response: httpx.Response) -> tuple[Optional[int], str]:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, ""
+    if not isinstance(payload, dict):
+        return None, ""
+    return payload.get("code"), str(payload.get("message") or "")
+
 
 def generate_sign(path: str, params: Dict[str, str], body: Optional[str], app_secret: str) -> str:
     """Generate HMAC-SHA256 signature for TikTok Shop API.
@@ -122,23 +135,30 @@ class TikTokShopClient:
             else:
                 raise Exception(f"Unsupported HTTP method: {method}")
 
-            # Auto-refresh on 401, retry once
-            if response.status_code == 401 and not _retried_auth:
-                logger.info(f"[{self.shop.seller_name}] 401 received, auto-refreshing token...")
-                try:
-                    await self.refresh_access_token()
-                    logger.info(f"[{self.shop.seller_name}] Token refreshed, retrying request...")
-                    return await self._make_request(
-                        method, resource, action, params, body,
-                        _retried_auth=True, api_version=api_version, skip_cipher=skip_cipher
-                    )
-                except Exception as refresh_err:
+            # Auto-refresh on 401 (only when it isn't a permanent scope/signature denial), retry once
+            if response.status_code == 401:
+                err_code, err_msg = _parse_api_error(response)
+                if err_code in _NON_TOKEN_401_CODES:
                     raise Exception(
-                        f"[{self.shop.seller_name}] Token expired and auto-refresh failed: {refresh_err}"
+                        f"[{self.shop.seller_name}] TikTok Shop API error "
+                        f"{err_code}: {err_msg}"
                     )
-            elif response.status_code == 401:
+                if not _retried_auth:
+                    logger.info(f"[{self.shop.seller_name}] 401 received, auto-refreshing token...")
+                    try:
+                        await self.refresh_access_token()
+                        logger.info(f"[{self.shop.seller_name}] Token refreshed, retrying request...")
+                        return await self._make_request(
+                            method, resource, action, params, body,
+                            _retried_auth=True, api_version=api_version, skip_cipher=skip_cipher
+                        )
+                    except Exception as refresh_err:
+                        raise Exception(
+                            f"[{self.shop.seller_name}] Token expired and auto-refresh failed: {refresh_err}"
+                        )
+                detail = f" (code {err_code}: {err_msg})" if err_code is not None else ""
                 raise Exception(
-                    f"[{self.shop.seller_name}] Token invalid even after refresh. Re-authorize the app."
+                    f"[{self.shop.seller_name}] Token invalid even after refresh. Re-authorize the app.{detail}"
                 )
 
             # Retryable: 429 and 5xx
@@ -246,21 +266,28 @@ class TikTokShopClient:
         # auth layer before any business logic, so one resend after refreshing
         # the token cannot double-apply. This is an assumption, not documented
         # behaviour; if it ever proves false, remove this resend.
-        if response.status_code == 401 and not _retried_auth:
-            logger.info(f"[{self.shop.seller_name}] 401 on write, refreshing token and retrying once")
-            try:
-                await self.refresh_access_token()
-            except Exception as refresh_err:
-                raise Exception(
-                    f"[{self.shop.seller_name}] Token expired and auto-refresh failed: {refresh_err}"
-                ) from None
-            return await self._write_request(
-                method, path, body=body, files=files, form=form,
-                skip_cipher=skip_cipher, _retried_auth=True,
-            )
         if response.status_code == 401:
+            err_code, err_msg = _parse_api_error(response)
+            if err_code in _NON_TOKEN_401_CODES:
+                raise Exception(
+                    f"[{self.shop.seller_name}] TikTok Shop API error "
+                    f"{err_code}: {err_msg}"
+                )
+            if not _retried_auth:
+                logger.info(f"[{self.shop.seller_name}] 401 on write, refreshing token and retrying once")
+                try:
+                    await self.refresh_access_token()
+                except Exception as refresh_err:
+                    raise Exception(
+                        f"[{self.shop.seller_name}] Token expired and auto-refresh failed: {refresh_err}"
+                    ) from None
+                return await self._write_request(
+                    method, path, body=body, files=files, form=form,
+                    skip_cipher=skip_cipher, _retried_auth=True,
+                )
+            detail = f" (code {err_code}: {err_msg})" if err_code is not None else ""
             raise Exception(
-                f"[{self.shop.seller_name}] Token invalid even after refresh. Re-authorize the app."
+                f"[{self.shop.seller_name}] Token invalid even after refresh. Re-authorize the app.{detail}"
             )
         if response.status_code >= 400:
             raise Exception(
