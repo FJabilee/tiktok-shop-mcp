@@ -43,6 +43,19 @@ from .product_write import (
     deactivate_products,
     delete_products,
 )
+from .affiliate import (
+    search_open_collaborations,
+    get_open_collaboration_settings,
+    create_open_collaboration,
+    edit_open_collaboration_settings,
+    remove_open_collaboration,
+    search_target_collaborations,
+    get_target_collaboration_detail,
+    create_target_collaboration,
+    remove_target_collaboration,
+    search_creator_marketplace,
+    get_marketplace_creator_performance,
+)
 
 __all__ = [
     "update_sku_prices",
@@ -88,4 +101,15 @@ __all__ = [
     "activate_products",
     "deactivate_products",
     "delete_products",
+    "search_open_collaborations",
+    "get_open_collaboration_settings",
+    "create_open_collaboration",
+    "edit_open_collaboration_settings",
+    "remove_open_collaboration",
+    "search_target_collaborations",
+    "get_target_collaboration_detail",
+    "create_target_collaboration",
+    "remove_target_collaboration",
+    "search_creator_marketplace",
+    "get_marketplace_creator_performance",
 ]

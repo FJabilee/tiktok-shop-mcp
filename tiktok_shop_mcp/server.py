@@ -10,7 +10,7 @@ import os
 import functools
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 try:  # mcp>=2 renamed FastMCP to MCPServer; mcp.server.fastmcp is now a stub that raises
     from mcp.server.mcpserver import MCPServer as FastMCP
@@ -63,6 +63,17 @@ from .tools import (
     read_activity,
     update_activity_times,
     deactivate_activity,
+    search_open_collaborations,
+    get_open_collaboration_settings,
+    create_open_collaboration,
+    edit_open_collaboration_settings,
+    remove_open_collaboration,
+    search_target_collaborations,
+    get_target_collaboration_detail,
+    create_target_collaboration,
+    remove_target_collaboration,
+    search_creator_marketplace,
+    get_marketplace_creator_performance,
 )
 from .write_guard import WriteRefused, require_write_shop
 
@@ -1330,6 +1341,305 @@ async def send_conversation_message_tool(
         dry_run=dry_run,
     )
     return _write_result(client, result)
+
+
+# ─── Affiliate Collaboration & Creator Marketplace (v202405-v202608) ───
+
+
+@app.tool()
+@handle_errors
+async def search_open_collaborations_tool(
+    seller_name: Optional[str] = None,
+    page_size: int = 20,
+    page_token: Optional[str] = None,
+    keyword_type: Optional[str] = None,
+    keyword: Optional[str] = None,
+    top_level_category_id: Optional[str] = None,
+    sort_field: Optional[str] = None,
+    sort_order: Optional[str] = None,
+) -> str:
+    """Search the shop's active Affiliate Open Collaborations (POST /affiliate_seller/202412/open_collaborations/search; requires seller.affiliate_collaboration.read). Read-only. page_size: 1-100. Supply keyword_type (PRODUCT_ID or PRODUCT_NAME) and keyword together to filter. sort_field: product_original_price; sort_order: ASC or DESC. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    result = await search_open_collaborations(
+        client,
+        page_size=page_size,
+        page_token=page_token,
+        keyword_type=keyword_type,
+        keyword=keyword,
+        top_level_category_id=top_level_category_id,
+        sort_field=sort_field,
+        sort_order=sort_order,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "count": len(result["open_collaborations"]),
+            "total_count": result.get("total_count"),
+            "next_page_token": result.get("next_page_token"),
+            "open_collaborations": result["open_collaborations"],
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@handle_errors
+async def get_open_collaboration_settings_tool(
+    seller_name: Optional[str] = None,
+) -> str:
+    """Get the shop's Affiliate Open Collaboration settings including auto_add_product enablement and default commission rate (GET /affiliate_seller/202409/open_collaboration_settings; requires seller.affiliate_collaboration.read). Read-only. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    data = await get_open_collaboration_settings(client)
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "data": data,
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@write_tool
+async def create_open_collaboration_tool(
+    seller_name: str,
+    product_id: str,
+    commission_rate: int,
+    dry_run: bool = True,
+) -> str:
+    """Create or update an Affiliate Open Collaboration for one product (POST /affiliate_seller/202412/open_collaborations; requires seller.affiliate_collaboration.write). If an editable open collaboration already exists for product_id, updates its commission rate. commission_rate is an integer in hundredths of a percent from 100 (1.00%) to 8000 (80.00%), e.g. 1500 for 15.00%. Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact payload, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await create_open_collaboration(
+        client,
+        product_id=product_id,
+        commission_rate=commission_rate,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
+
+
+@app.tool()
+@write_tool
+async def edit_open_collaboration_settings_tool(
+    seller_name: str,
+    auto_add_enable: bool,
+    commission_rate: int,
+    dry_run: bool = True,
+) -> str:
+    """Edit shop-wide Affiliate Open Collaboration auto-add settings (POST /affiliate_seller/202405/open_collaboration_settings; requires seller.affiliate_collaboration.write). When auto_add_enable=true, enrolls existing non-affiliate products and auto-enrolls future products at commission_rate (integer 100-8000 in hundredths of a percent, e.g. 1500 for 15.00%; required even when disabling). Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact payload, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await edit_open_collaboration_settings(
+        client,
+        auto_add_enable=auto_add_enable,
+        commission_rate=commission_rate,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
+
+
+@app.tool()
+@write_tool
+async def remove_open_collaboration_tool(
+    seller_name: str,
+    product_id: str,
+    dry_run: bool = True,
+) -> str:
+    """Remove a product's NORMAL-status Affiliate Open Collaboration (DELETE /affiliate_seller/202409/open_collaborations/products/{product_id}; requires seller.affiliate_collaboration.write). Termination takes effect at the returned terminated_effective_time (typically 00:00 next day). Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact request, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await remove_open_collaboration(
+        client,
+        product_id=product_id,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
+
+
+@app.tool()
+@handle_errors
+async def search_target_collaborations_tool(
+    seller_name: Optional[str] = None,
+    collaboration_status: str = "VALID",
+    page_size: int = 20,
+    page_token: Optional[str] = None,
+    creator_accept_status: Optional[str] = None,
+    free_sample_setting: Optional[str] = None,
+    creator_user_open_id: Optional[str] = None,
+    collaboration_type: Optional[str] = None,
+    keyword_type: Optional[str] = None,
+    keyword: Optional[str] = None,
+) -> str:
+    """Search the shop's Affiliate Target Collaborations (POST /affiliate_seller/202508/target_collaborations/search; requires seller.affiliate_collaboration.read). Read-only. collaboration_status: VALID (default), ONGOING, EXPIRING, CANCELING, or COMPLETED. page_size must be 20, 50, or 100. Supply keyword_type (PRODUCT_ID, PRODUCT_NAME, TARGET_COLLABORATION_ID, TARGET_COLLABORATION_NAME) and keyword together to filter. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    result = await search_target_collaborations(
+        client,
+        collaboration_status=collaboration_status,
+        page_size=page_size,
+        page_token=page_token,
+        creator_accept_status=creator_accept_status,
+        free_sample_setting=free_sample_setting,
+        creator_user_open_id=creator_user_open_id,
+        collaboration_type=collaboration_type,
+        keyword_type=keyword_type,
+        keyword=keyword,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "count": len(result["target_collaborations"]),
+            "total_count": result.get("total_count"),
+            "next_page_token": result.get("next_page_token"),
+            "target_collaborations": result["target_collaborations"],
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@handle_errors
+async def get_target_collaboration_detail_tool(
+    target_collaboration_id: str,
+    seller_name: Optional[str] = None,
+) -> str:
+    """Get details of one Affiliate Target Collaboration (GET /affiliate_seller/202508/target_collaborations/{target_collaboration_id}; requires seller.affiliate_collaboration.read). Read-only. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    data = await get_target_collaboration_detail(
+        client,
+        target_collaboration_id=target_collaboration_id,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "target_collaboration_id": target_collaboration_id,
+            "data": data,
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@write_tool
+async def create_target_collaboration_tool(
+    seller_name: str,
+    name: str,
+    end_time: Union[str, int],
+    products: List[Dict[str, Any]],
+    creator_user_open_ids: List[str],
+    seller_contact_info: Dict[str, str],
+    free_sample_rule: Optional[Dict[str, Any]] = None,
+    message: Optional[str] = None,
+    sample_fulfillment_content_type: Optional[str] = None,
+    collaboration_type: str = "STANDARD",
+    dry_run: bool = True,
+) -> str:
+    """Create a private Affiliate Target Collaboration inviting up to 50 creators to up to 100 products (POST /affiliate_seller/202508/target_collaborations; requires seller.affiliate_collaboration.write). name: max 30 chars. end_time: Unix timestamp in seconds (serialized as string). products: [{"id": "<product_id>", "target_commission_rate": 2000}] (rates in 100-8000 hundredths of a percent; optional shop_ads_commission_rate). creator_user_open_ids: Creator Open IDs from search_creator_marketplace_tool. seller_contact_info: {"email": "...", ...} (email/phone_number/whatsapp/telegram/line). free_sample_rule defaults to {"has_free_sample": false, "is_sample_approval_exempt": false}. Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact payload, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await create_target_collaboration(
+        client,
+        name=name,
+        end_time=end_time,
+        products=products,
+        creator_user_open_ids=creator_user_open_ids,
+        seller_contact_info=seller_contact_info,
+        free_sample_rule=free_sample_rule,
+        message=message,
+        sample_fulfillment_content_type=sample_fulfillment_content_type,
+        collaboration_type=collaboration_type,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
+
+
+@app.tool()
+@write_tool
+async def remove_target_collaboration_tool(
+    seller_name: str,
+    target_collaboration_id: str,
+    dry_run: bool = True,
+) -> str:
+    """Remove/cancel an Affiliate Target Collaboration (DELETE /affiliate_seller/202409/target_collaborations/{target_collaboration_id}; requires seller.affiliate_collaboration.write). Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact request, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await remove_target_collaboration(
+        client,
+        target_collaboration_id=target_collaboration_id,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
+
+
+@app.tool()
+@handle_errors
+async def search_creator_marketplace_tool(
+    seller_name: Optional[str] = None,
+    page_size: int = 12,
+    page_token: Optional[str] = None,
+    keyword: Optional[str] = None,
+    search_key: Optional[str] = None,
+    gmv_ranges: Optional[List[str]] = None,
+    units_sold_ranges: Optional[List[str]] = None,
+    follower_demographics: Optional[Dict[str, Any]] = None,
+    category: Optional[List[Dict[str, Any]]] = None,
+    content_performance: Optional[Dict[str, Any]] = None,
+    affiliate_data: Optional[Dict[str, Any]] = None,
+    advanced_filters: Optional[Dict[str, Any]] = None,
+    data_groups: Optional[List[str]] = None,
+) -> str:
+    """Search TikTok Shop Creator Marketplace for affiliate creators (POST /affiliate_seller/202608/marketplace_creators/search; requires seller.creator_marketplace.read). Read-only. Returns trailing 30-day metrics plus creator_open_id (needed for create_target_collaboration_tool). page_size must be 12 or 20. For pagination pass previous next_page_token and search_key. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    result = await search_creator_marketplace(
+        client,
+        page_size=page_size,
+        page_token=page_token,
+        keyword=keyword,
+        search_key=search_key,
+        gmv_ranges=gmv_ranges,
+        units_sold_ranges=units_sold_ranges,
+        follower_demographics=follower_demographics,
+        category=category,
+        content_performance=content_performance,
+        affiliate_data=affiliate_data,
+        advanced_filters=advanced_filters,
+        data_groups=data_groups,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "count": len(result["creators"]),
+            "next_page_token": result.get("next_page_token"),
+            "search_key": result.get("search_key"),
+            "creators": result["creators"],
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@handle_errors
+async def get_marketplace_creator_performance_tool(
+    creator_open_id: str,
+    data_groups: Optional[List[str]] = None,
+    seller_name: Optional[str] = None,
+) -> str:
+    """Get detailed Creator Marketplace profile and performance metrics for a creator by Open ID (GET /affiliate_seller/202608/marketplace_creators/{creator_user_id}; requires seller.creator_marketplace.read). Read-only. Optional data_groups subset of BASIC_CREATOR_INFORMATION, CONTENT_PERFORMANCE, FOLLOWER_INFORMATION, COLLABORATION, SALES_AND_GMV (omit for all five). Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    data = await get_marketplace_creator_performance(
+        client,
+        creator_open_id=creator_open_id,
+        data_groups=data_groups,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "creator_open_id": creator_open_id,
+            "data": data,
+        },
+        indent=2,
+    )
 
 
 def main():
