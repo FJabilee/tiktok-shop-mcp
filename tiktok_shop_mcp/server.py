@@ -39,6 +39,9 @@ from .tools import (
     search_returns,
     search_cancellations,
     get_customer_service_performance,
+    get_conversations,
+    get_conversation_messages,
+    send_conversation_message,
     get_categories,
     get_category_attributes,
     get_category_rules,
@@ -524,6 +527,65 @@ async def get_customer_service_performance_tool(
             "seller_name": client.shop.seller_name,
             "support_date_ge": support_date_ge,
             "support_date_lt": support_date_lt,
+            "data": data,
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@handle_errors
+async def get_conversations_tool(
+    page_size: int = 20,
+    page_token: Optional[str] = None,
+    locale: str = "en",
+    seller_name: Optional[str] = None,
+) -> str:
+    """List buyer customer-service conversations (conversation IDs, unread counts, participants, can_send_message). Requires Customer Service scope. Read-only. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    data = await get_conversations(
+        client,
+        page_size=page_size,
+        page_token=page_token,
+        locale=locale,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "data": data,
+        },
+        indent=2,
+    )
+
+
+@app.tool()
+@handle_errors
+async def get_conversation_messages_tool(
+    conversation_id: str,
+    page_size: int = 10,
+    page_token: Optional[str] = None,
+    sort_field: str = "create_time",
+    sort_order: str = "DESC",
+    need_plaintext: bool = True,
+    seller_name: Optional[str] = None,
+) -> str:
+    """Read buyer chat messages in a conversation (e.g. custom names submitted after checkout). Does not mark messages as read. page_size: 1-10. Read-only. Use seller_name to specify shop."""
+    client = get_shop_client(seller_name)
+    data = await get_conversation_messages(
+        client,
+        conversation_id=conversation_id,
+        page_size=page_size,
+        page_token=page_token,
+        sort_field=sort_field,
+        sort_order=sort_order,
+        need_plaintext=need_plaintext,
+    )
+    return json.dumps(
+        {
+            "success": True,
+            "seller_name": client.shop.seller_name,
+            "conversation_id": conversation_id,
             "data": data,
         },
         indent=2,
@@ -1235,6 +1297,25 @@ async def refresh_all_tokens_tool(random_string: str = "") -> str:
         },
         indent=2,
     )
+
+
+@app.tool()
+@write_tool
+async def send_conversation_message_tool(
+    seller_name: str,
+    conversation_id: str,
+    text: str,
+    dry_run: bool = True,
+) -> str:
+    """Send a TEXT reply to a buyer inside an active TikTok Shop conversation. Write tool: seller_name must be the exact shop name and listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (previews exact payload, sends nothing); pass dry_run=false only after confirming the message."""
+    client = get_write_client(seller_name)
+    result = await send_conversation_message(
+        client,
+        conversation_id=conversation_id,
+        text=text,
+        dry_run=dry_run,
+    )
+    return _write_result(client, result)
 
 
 def main():

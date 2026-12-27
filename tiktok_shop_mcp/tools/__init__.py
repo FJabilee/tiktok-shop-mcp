@@ -17,7 +17,12 @@ from .get_analytics import (
     get_products_bestselling,
 )
 from .get_returns import search_returns, search_cancellations
-from .get_customer_service import get_customer_service_performance
+from .get_customer_service import (
+    get_customer_service_performance,
+    get_conversations,
+    get_conversation_messages,
+    send_conversation_message,
+)
 from .listing_info import (
     get_categories,
     get_category_attributes,
@@ -66,6 +71,9 @@ __all__ = [
     "search_returns",
     "search_cancellations",
     "get_customer_service_performance",
+    "get_conversations",
+    "get_conversation_messages",
+    "send_conversation_message",
     "get_categories",
     "get_category_attributes",
     "get_category_rules",
