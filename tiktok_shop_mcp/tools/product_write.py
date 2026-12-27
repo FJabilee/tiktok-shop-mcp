@@ -7,6 +7,7 @@ Endpoints, from the TikTok Shop Partner Center API reference:
 - POST /product/202309/products/{product_id}/partial_edit Partial Edit Product
 - POST /product/202309/products/activate                  Activate Products
 - POST /product/202309/products/deactivate                Deactivate Products
+- DELETE /product/202309/products                         Delete Products
 
 The full "Edit Product" endpoint (PUT /product/.../products/{id}) is
 deliberately not used: it overwrites every field left out of the body.
@@ -34,6 +35,7 @@ UPLOAD_IMAGE_PATH = f"/product/{API_VERSION}/images/upload"
 CREATE_PRODUCT_PATH = f"/product/{API_VERSION}/products"
 ACTIVATE_PATH = f"/product/{API_VERSION}/products/activate"
 DEACTIVATE_PATH = f"/product/{API_VERSION}/products/deactivate"
+DELETE_PRODUCTS_PATH = f"/product/{API_VERSION}/products"
 
 
 def partial_edit_path(product_id: str) -> str:
@@ -415,3 +417,41 @@ async def activate_products(client, product_ids: List[str], dry_run: bool = True
 async def deactivate_products(client, product_ids: List[str], dry_run: bool = True, **kwargs) -> Dict[str, Any]:
     """Hide ACTIVATE products from buyers (status becomes SELLER_DEACTIVATED)."""
     return await _set_status(client, DEACTIVATE_PATH, product_ids, dry_run)
+
+
+async def delete_products(client, product_ids: List[str], dry_run: bool = True, **kwargs) -> Dict[str, Any]:
+    """Delete up to 20 non-frozen products (DELETE /product/202309/products).
+
+    Requires the seller.product.delete (Product Delete & Recover) scope.
+    Returns per-product errors (if any) and read-back status for each id.
+    """
+    ids = _product_ids(product_ids)
+    body = {"product_ids": ids}
+    request = {
+        "method": "DELETE",
+        "path": DELETE_PRODUCTS_PATH,
+        "content_type": "application/json",
+        "body": body,
+    }
+    if dry_run:
+        return {"dry_run": True, "sent": False, "request": request}
+
+    response = await client._write_request("DELETE", DELETE_PRODUCTS_PATH, body=body)
+    data = response.get("data") or {}
+    errors = data.get("errors") or []
+    read_back = []
+    for pid in ids:
+        rb = await _read_back(client, pid, "live")
+        product = rb.get("product") or {}
+        read_back.append(
+            {"product_id": pid, "status": product.get("status"), "error": rb.get("error")}
+        )
+    return {
+        "dry_run": False,
+        "sent": True,
+        "request": request,
+        "errors": errors,
+        "all_ok": not errors,
+        "request_id": response.get("request_id"),
+        "read_back": read_back,
+    }

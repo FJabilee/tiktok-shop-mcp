@@ -54,6 +54,7 @@ from .tools import (
     edit_product,
     activate_products,
     deactivate_products,
+    delete_products,
     update_inventory,
     update_sku_prices,
     remove_discount_products,
@@ -1232,6 +1233,19 @@ async def deactivate_products_tool(
     """Deactivate (hide from buyers) up to 20 ACTIVATE products. Per-product failures are listed under errors. Write tool: seller_name must be the exact shop name and be listed in TIKTOK_SHOP_WRITE_SHOPS. dry_run defaults to true (returns the request, sends nothing); pass dry_run=false to send."""
     client = get_write_client(seller_name)
     result = await deactivate_products(client, product_ids=product_ids, dry_run=dry_run)
+    return _write_result(client, result)
+
+
+@app.tool()
+@write_tool
+async def delete_products_tool(
+    seller_name: str,
+    product_ids: List[str],
+    dry_run: bool = True,
+) -> str:
+    """Delete up to 20 non-frozen products (DELETE /product/202309/products; requires seller.product.delete scope). Write tool: seller_name must be the exact shop name and be listed in TIKTOK_SHOP_WRITE_SHOPS (and shop_id in TIKTOK_SHOP_WRITE_SHOP_IDS). dry_run defaults to true (returns the request, sends nothing); pass dry_run=false to send."""
+    client = get_write_client(seller_name)
+    result = await delete_products(client, product_ids=product_ids, dry_run=dry_run)
     return _write_result(client, result)
 
 

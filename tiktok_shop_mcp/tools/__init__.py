@@ -41,6 +41,7 @@ from .product_write import (
     partial_edit_product,
     activate_products,
     deactivate_products,
+    delete_products,
 )
 
 __all__ = [
@@ -86,4 +87,5 @@ __all__ = [
     "partial_edit_product",
     "activate_products",
     "deactivate_products",
+    "delete_products",
 ]
